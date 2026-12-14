@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model app_users {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id          String?                @db.Uuid
+  username             String                 @unique @db.VarChar(80)
+  email                String?                @unique @db.VarChar(255)
+  password_hash        String
+  is_active            Boolean                @default(true)
+  last_login_at        DateTime?              @db.Timestamptz(6)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  employees            employees?             @relation(fields: [employee_id], references: [id], onUpdate: NoAction)
+  audit_logs           audit_logs[]
+  document_access_logs document_access_logs[]
+  id_cards             id_cards[]
+  id_template_versions id_template_versions[]
+  pdf_export_jobs      pdf_export_jobs[]
+  user_roles           user_roles[]
+}
+
+model audit_logs {
+  id          BigInt     @id @default(autoincrement())
+  user_id     String?    @db.Uuid
+  action      String     @db.VarChar(100)
+  entity_type String?    @db.VarChar(100)
+  entity_id   String?    @db.Uuid
+  details     Json       @default("{}")
+  ip_address  String?    @db.Inet
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  app_users   app_users? @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+
+  @@index([created_at(sort: Desc)], map: "idx_audit_logs_created")
+}
+
+model departments {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  department_code String      @unique @db.VarChar(30)
+  name            String      @db.VarChar(150)
+  description     String?
+  is_active       Boolean     @default(true)
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+  employees       employees[]
+  positions       positions[]
+  units           units[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model document_access_logs {
+  id                 BigInt              @id @default(autoincrement())
+  document_id        String?             @db.Uuid
+  user_id            String?             @db.Uuid
+  action             String              @db.VarChar(30)
+  access_reason      String?
+  ip_address         String?             @db.Inet
+  accessed_at        DateTime            @default(now()) @db.Timestamptz(6)
+  employee_documents employee_documents? @relation(fields: [document_id], references: [id], onUpdate: NoAction)
+  app_users          app_users?          @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+
+  @@index([document_id, accessed_at(sort: Desc)], map: "idx_document_access_document")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_documents {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id          String                 @db.Uuid
+  document_type        String                 @db.VarChar(40)
+  document_label       String?                @db.VarChar(150)
+  storage_path         String
+  original_filename    String?                @db.VarChar(255)
+  mime_type            String?                @db.VarChar(100)
+  file_size_bytes      BigInt?
+  checksum_sha256      String?                @db.VarChar(64)
+  uploaded_at          DateTime               @default(now()) @db.Timestamptz(6)
+  is_current           Boolean                @default(true)
+  document_access_logs document_access_logs[]
+  employees            employees              @relation(fields: [employee_id], references: [id], onUpdate: NoAction)
+
+  @@index([employee_id], map: "idx_employee_documents_employee")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employees {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_no        String               @unique @db.VarChar(50)
+  first_name         String               @db.VarChar(100)
+  middle_name        String?              @db.VarChar(100)
+  last_name          String               @db.VarChar(100)
+  gender             String?              @db.VarChar(20)
+  date_of_birth      DateTime?            @db.Date
+  department_id      String?              @db.Uuid
+  position_id        String?              @db.Uuid
+  phone              String?              @db.VarChar(30)
+  email              String?              @db.VarChar(255)
+  date_joined        DateTime?            @db.Date
+  employment_status  String               @default("active") @db.VarChar(30)
+  employment_type   String               @default("permanent") @db.VarChar(30)
+  profile_photo_path String?
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  app_users          app_users[]
+  employee_documents employee_documents[]
+  departments        departments?         @relation(fields: [department_id], references: [id], onUpdate: NoAction)
+  positions          positions?           @relation(fields: [position_id], references: [id], onUpdate: NoAction)
+  id_cards           id_cards[]
+
+  @@index([department_id], map: "idx_employees_department")
+  @@index([position_id], map: "idx_employees_position")
+  @@index([employment_status], map: "idx_employees_status")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model id_cards {
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id          String                @db.Uuid
+  template_version_id  String?               @db.Uuid
+  card_number          String                @unique @db.VarChar(60)
+  issue_date           DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
+  expiry_date          DateTime?             @db.Date
+  card_status          String                @default("draft") @db.VarChar(30)
+  front_snapshot       Json                  @default("{}")
+  back_snapshot        Json                  @default("{}")
+  created_by           String?               @db.Uuid
+  created_at           DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime              @default(now()) @db.Timestamptz(6)
+  app_users            app_users?            @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+  employees            employees             @relation(fields: [employee_id], references: [id], onUpdate: NoAction)
+  id_template_versions id_template_versions? @relation(fields: [template_version_id], references: [id], onUpdate: NoAction)
+  pdf_export_items     pdf_export_items[]
+  qr_tokens            qr_tokens[]
+
+  @@index([employee_id], map: "idx_id_cards_employee")
+  @@index([card_status], map: "idx_id_cards_status")
+}
+
+model id_design_elements {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_version_id  String               @db.Uuid
+  element_type         String               @db.VarChar(40)
+  element_name         String?              @db.VarChar(100)
+  x_mm                 Decimal              @default(0) @db.Decimal(8, 2)
+  y_mm                 Decimal              @default(0) @db.Decimal(8, 2)
+  width_mm             Decimal              @default(0) @db.Decimal(8, 2)
+  height_mm            Decimal              @default(0) @db.Decimal(8, 2)
+  rotation             Decimal              @default(0) @db.Decimal(6, 2)
+  z_index              Int                  @default(0)
+  element_config       Json                 @default("{}")
+  created_at           DateTime             @default(now()) @db.Timestamptz(6)
+  id_template_versions id_template_versions @relation(fields: [template_version_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model id_template_versions {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_id        String               @db.Uuid
+  version_no         Int
+  canvas_width_mm    Decimal              @default(85.60) @db.Decimal(8, 2)
+  canvas_height_mm   Decimal              @default(53.98) @db.Decimal(8, 2)
+  orientation        String               @default("landscape") @db.VarChar(20)
+  design_config      Json                 @default("{}")
+  created_by         String?              @db.Uuid
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  id_cards           id_cards[]
+  id_design_elements id_design_elements[]
+  app_users          app_users?           @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+  id_templates       id_templates         @relation(fields: [template_id], references: [id], onUpdate: NoAction)
+
+  @@unique([template_id, version_no])
+}
+
+model id_templates {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_name        String                 @db.VarChar(150)
+  description          String?
+  is_default           Boolean                @default(false)
+  is_active            Boolean                @default(true)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  id_template_versions id_template_versions[]
+}
+
+model pdf_export_items {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_id          String          @db.Uuid
+  id_card_id      String          @db.Uuid
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  id_cards        id_cards        @relation(fields: [id_card_id], references: [id], onUpdate: NoAction)
+  pdf_export_jobs pdf_export_jobs @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([job_id, id_card_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model pdf_export_jobs {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requested_by     String?            @db.Uuid
+  export_type      String             @db.VarChar(20)
+  export_status    String             @default("pending") @db.VarChar(20)
+  output_path      String?
+  total_cards      Int                @default(0)
+  error_message    String?
+  requested_at     DateTime           @default(now()) @db.Timestamptz(6)
+  completed_at     DateTime?          @db.Timestamptz(6)
+  pdf_export_items pdf_export_items[]
+  app_users        app_users?         @relation(fields: [requested_by], references: [id], onUpdate: NoAction)
+
+  @@index([requested_at(sort: Desc)], map: "idx_pdf_jobs_requested")
+}
+
+model permissions {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  permission_code  String             @unique @db.VarChar(100)
+  description      String?
+  role_permissions role_permissions[]
+}
+
+model positions {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  position_code String       @unique @db.VarChar(30)
+  title         String       @db.VarChar(150)
+  description   String?
+  is_active     Boolean      @default(true)
+  created_at    DateTime     @default(now()) @db.Timestamptz(6)
+  department_id String?      @db.Uuid
+  unit_id       String       @db.Uuid
+  employees     employees[]
+  departments   departments? @relation(fields: [department_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  units         units        @relation(fields: [unit_id], references: [id], onUpdate: NoAction)
+
+  @@index([department_id], map: "idx_positions_department_id")
+  @@index([unit_id], map: "idx_positions_unit_id")
+}
+
+model qr_tokens {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_card_id String    @db.Uuid
+  token_hash String    @unique @db.VarChar(64)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at DateTime? @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  id_cards   id_cards  @relation(fields: [id_card_id], references: [id], onUpdate: NoAction)
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([role_id, permission_id])
+}
+
+model roles {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_name        String             @unique @db.VarChar(60)
+  description      String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  role_permissions role_permissions[]
+  user_roles       user_roles[]
+}
+
+model schema_migrations {
+  version     String   @id @db.VarChar(100)
+  description String
+  applied_at  DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model system_settings {
+  setting_key   String   @id @db.VarChar(100)
+  setting_value Json     @default("{}")
+  description   String?
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model user_roles {
+  user_id     String    @db.Uuid
+  role_id     String    @db.Uuid
+  assigned_at DateTime  @default(now()) @db.Timestamptz(6)
+  roles       roles     @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  app_users   app_users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, role_id])
+}
+
+model units {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  department_id String      @db.Uuid
+  unit_code     String      @unique @db.VarChar(100)
+  name          String      @db.VarChar(150)
+  description   String?
+  is_active     Boolean     @default(true)
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime    @default(now()) @db.Timestamptz(6)
+  positions     positions[]
+  departments   departments @relation(fields: [department_id], references: [id], onUpdate: NoAction)
+
+  @@unique([department_id, name], map: "units_department_name_key")
+  @@index([department_id], map: "idx_units_department_id")
+}
